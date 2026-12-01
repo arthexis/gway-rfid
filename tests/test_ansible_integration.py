@@ -19,6 +19,7 @@ def test_ansible_fresh_install_and_repeat(tmp_path: Path) -> None:
     cmd = [
         "sh", str(ROOT / "deploy.sh"),
         "-e", f"rfid_prefix={prefix}",
+        "-e", f"rfid_cli_path={tmp_path / 'bin/gway-rfid'}",
         "-e", "rfid_install_hardware=false",
         "-e", "rfid_manage_service=false",
     ]
@@ -42,6 +43,7 @@ def test_ansible_fresh_install_and_repeat(tmp_path: Path) -> None:
     assert current.resolve() == release.resolve()
     python = release / "venv/bin/python"
     assert python.is_file()
+    assert (tmp_path / "bin/gway-rfid").resolve() == (release / "venv/bin/gway-rfid").resolve()
     subprocess.run(
         [str(python), "-c", "import gway_rfid; import gway_rfid.service"],
         check=True, timeout=30

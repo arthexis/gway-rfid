@@ -8,20 +8,25 @@ UID preserves the program and signature.
 
 This opt-in capability implements issue #22. It is separate from the managed
 `argv` envelope in codec.py and from observation-only scanner issues #9/#13.
-The existing scanner service **does not execute shell cards**. This increment
-provides explicit one-shot write, inspect and run tools; automatic presence,
-queue and execution integration remains separate work.
+The observer acknowledges a presentation on the local LCD and with a sound.
+A quick scan only reads card information. A continuously held card is reread
+after six seconds and runs once per presence only when the signed content is
+valid and the issuer is trusted. No UID-to-command database is used.
 
 ## Format
 
-The existing 16-byte `GWY1` header is unchanged. `flags=1` means a shell program;
-all other flag values are rejected by the shell reader. The existing managed
+The existing 16-byte `GWY1` header is unchanged. `flags=1` means a signed shell
+program and `flags=3` means an AES-256-GCM encrypted signed shell program.
+Other flags are rejected. The existing managed
 `argv` decoder rejects the shell envelope's fields. Payload blocks begin at
 block 2, skip sector trailers, and occupy only the declared length. The Classic
 1K layout provides 736 bytes for the *entire signed envelope*. Script capacity
 is lower and depends on the label and issuer lengths. Oversized programs fail
 before image creation or physical-reader access. Programs are never silently
-truncated or replaced with a local path.
+truncated or replaced with a local path. Encryption adds 28 bytes (a random
+12-byte nonce and a 16-byte authentication tag) to the signed envelope. The
+encryption context authenticates the format version and flags. An Ed25519
+signature is still checked after decryption; encryption is not the signature.
 
 Canonical CBOR map, shown here conceptually as JSON:
 
@@ -95,11 +100,12 @@ reports `verified: false`. Inspection never executes.
 
 ## Physical cards
 
-During an approved exclusive-reader window, use a disposable Classic 1K card.
-Replace `--image /tmp/command-card.bin` with `--reader mfrc522`. Physical writes
-also require `--overwrite`. The existing SPI advisory lock prevents competing cooperating readers. When the\nobserver is running, physical operations request a bounded cooperative pause\n(SIGUSR1), wait for the SPI lock to be released, and request resume (SIGUSR2)\nin a cleanup handler. A separate exclusive-operation lock prevents concurrent\nwriters. The observer automatically resumes after its pause timeout once the\nexclusive-operation lock is no longer held, including after an abruptly\nterminated writer. The CLI user must be permitted to signal the observer;\nimage-only operations do not interact with systemd. No service is stopped or\nrestarted. A writer should still avoid lengthy interactive operations while\nholding the physical reader.
-There is one immediate card-selection attempt; no card present returns an error.
-Remove the card only after successful write/readback.
+For a physical write, use a disposable Classic 1K card and select either
+`--reader mfrc522 --current --overwrite` or
+`--reader mfrc522 --uid HEX --overwrite`. The observer is cooperatively paused
+while the tool holds its exclusive reader lock, then resumed on exit. The
+observer also recovers after an unexpected writer exit. Keep the card in place
+until the write and readback finish. See the backup requirements below.
 
 Default block access uses the factory key A. For a different provisioned key,
 use `--card-key-file /protected/path` containing exactly six raw bytes and
@@ -108,7 +114,7 @@ normal output. No key probing or access-bit rewriting is performed.
 
 ## Execution contract
 
-`command run` is explicit trusted-code execution as the invoking non-root user.
+`command run` and an observer hold are trusted-code execution as the invoking non-root user.
 It is **not a sandbox**. A trusted issuer may execute arbitrary code with that
 account's filesystem and network permissions. Signature verification does not
 prove a program is harmless. Keep the trust directory and writer key under
@@ -125,13 +131,39 @@ The effective timeout is the smaller of the signed timeout and the local
 `--max-timeout` (default 30, maximum 300 seconds). On timeout or completion,
 remaining children in the process group are killed and the shell is reaped.
 This does not constrain a trusted program that deliberately creates a separate
-session. Each explicit invocation may execute again; automatic once-per-presence
-semantics and durable queueing are not claimed by these tools.
+session. A hold is attempted once per continuous observed presence; removing
+and re-presenting a card can run it again. A process restart can also treat a
+still-present card as a new presence. If another card command is running, a
+new hold reports busy rather than silently queueing or starting another command.
+
+## Encrypted cards and safe physical writing
+
+An optional owner-private raw 32-byte AES key is passed as
+`--encryption-key-file`. The writer also needs the issuer's Ed25519 private
+key. A reader needs the same AES key and the issuer's trusted Ed25519 public
+key; never copy private keys or card backups into a repository. The observer
+loads `~/.config/gway-rfid/card-encryption.key` for encrypted cards and public
+issuer files from `~/.config/gway-rfid/trusted-shell-issuers/`. It fails closed
+if keys are missing, unsafe, invalid, or revoked. Signed-only cards remain
+supported. Script text is passed through an anonymous memory file on Linux;
+the label is displayed only after signature verification.
+
+For physical writes, add `--current --overwrite` to select the card currently
+on the reader, or `--uid HEX --overwrite` to wait for an exact presented UID.
+`--wait-seconds` bounds the latter wait. The tool coordinates exclusively with
+the observer and rechecks identity during backup and writing. Before the first
+write, it reads all 64 blocks and fsyncs an owner-only backup in
+`~/.local/state/gway-rfid/backups/` (or `--backup-dir`); an unreadable block
+aborts the write. Classic cards may hide sector keys on read, so even a complete
+readable-block backup cannot restore unreadable keys or guarantee a card clone.
+Backups can contain sensitive data and are not a card registry.
 
 ## Validation boundaries
 
 CI uses generated test keys, memory transports, card images, fake MFRC522
 hardware and harmless local shell programs. No test accesses live SPI, changes
 services or writes a physical tag. Field acceptance still needs a disposable
-card write/readback, trusted execution, tamper rejection and portability to a
-second node. Do not infer those results from CI or merge status.
+card tamper rejection and portability to a second node. An operator-authorized
+disposable-card encrypted write, verified readback, and harmless held-command
+execution were separately observed on gway-001. Do not infer field results
+from CI or merge status.

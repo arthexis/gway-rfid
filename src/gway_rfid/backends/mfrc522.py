@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -123,6 +124,19 @@ class MFRC522Reader:
                 raise OSError("RFID block write failed")
         finally:
             reader.MFRC522_StopCrypto1()
+        # A completed write and StopCrypto1 may leave the PICC selected in a
+        # state where a new authentication cannot begin. Re-select the same
+        # card before readback, and fail if the presented card changed.
+        deadline = time.monotonic() + 2.0
+        while True:
+            selected = self.scan()
+            if selected is not None:
+                if selected.uid != uid:
+                    raise OSError("RFID card changed before write readback")
+                break
+            if time.monotonic() >= deadline:
+                raise OSError("RFID card unavailable for write readback")
+            time.sleep(0.1)
         if self.read_block(block, uid, key_type=key_type, key=key) != data:
             raise OSError("RFID write readback failed")
 

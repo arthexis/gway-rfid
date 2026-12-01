@@ -6,7 +6,7 @@ Make `gway-rfid` the owner of generic RFID hardware, card-presence tracking,
 portable command-card encoding, and command delivery to Gway.
 
 A command card carries its complete Gway invocation. The UID is useful for
-presence tracking and caching, but it is not an authoritative lookup key for a
+in-memory presence tracking, but it is not an authoritative lookup key for a
 command. A card can therefore move to another Gway system, or be copied to a
 card with a different UID, without copying an ID-to-command database.
 
@@ -16,12 +16,17 @@ remain in their owning projects.
 ## Explicit shell-card extension (issue #22)
 
 The managed-argv design below remains distinct from the opt-in shell-card
-format. Literal shell programs use GWY1 flag 1, a domain-separated signed CBOR
-envelope and standalone write/inspect/explicit-run commands. The observation
-service does not execute either format. See [shell-cards.md](docs/shell-cards.md)
+format. Literal shell programs use GWY1 flag 1 (signed) or 3 (encrypted and
+signed), a domain-separated CBOR envelope and standalone writer/reader tools.
+The observer executes only a freshly read, trusted shell command on a sustained
+hold. See [shell-cards.md](docs/shell-cards.md)
 for the implemented contract and physical-validation boundaries.
 
-## Design rules (managed-argv path)
+## Historical design rules (managed-argv path; superseded)
+
+The immediate execution and cache proposals below are historical. Current
+operator policy is a non-executing quick presentation and a fresh verified
+on-card read on hold, with no UID-to-command or card-content database.
 
 - There is one command-reading path. Do not expose separate quick-read,
   deep-read, or hold-to-read modes.
@@ -157,7 +162,7 @@ Writers prevent a reader from accepting a partially updated command:
 The writer fails before the first mutation if the envelope does not fit the
 supported card layout.
 
-## Unified read and execution path
+## Historical unified read and execution proposal (superseded)
 
 For every newly observed presence:
 
@@ -183,7 +188,7 @@ If the header cannot be read, retry it while the card remains present. Do not
 fall back to a command selected by UID alone because the runtime cannot then
 know whether the card was rewritten.
 
-## Presence and content caches
+## Historical presence and content caches (not used)
 
 Keep separate presence and content state:
 

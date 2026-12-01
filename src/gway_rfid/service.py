@@ -4,10 +4,10 @@ from __future__ import annotations
 import argparse
 import fcntl
 import os
-import json
 import logging
 import signal
 import time
+from pathlib import Path
 
 from gway_rfid.backends.mfrc522 import MFRC522Reader
 from gway_rfid.presence import PresenceTracker
@@ -15,7 +15,8 @@ from gway_rfid.presence import PresenceTracker
 LOG = logging.getLogger("gway_rfid.service")
 
 
-def run(*, interval: float = 0.15, reader: object | None = None, irq_gpio: int | None = None) -> None:
+def run(*, interval: float = 0.15, reader: object | None = None, irq_gpio: int | None = None,
+        interaction: object | None = None) -> None:
     if interval <= 0:
         raise ValueError("interval must be positive")
     stopping = False
@@ -39,6 +40,12 @@ def run(*, interval: float = 0.15, reader: object | None = None, irq_gpio: int |
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     device = reader if reader is not None else MFRC522Reader(efficient=True, irq_gpio=irq_gpio)
+    if interaction is None and reader is None:
+        from gway_rfid.card_interaction import CardInteraction
+        from gway_rfid.feedback import Feedback
+        config = Path.home() / ".config/gway-rfid"
+        interaction = CardInteraction(device, Feedback(),
+            trust_dir=config / "trusted-shell-issuers", encryption_key=config / "card-encryption.key")
     tracker = PresenceTracker()
     try:
         device.open()
@@ -59,21 +66,38 @@ def run(*, interval: float = 0.15, reader: object | None = None, irq_gpio: int |
             if pause_until > time.monotonic() or writer_active:
                 if not paused:
                     device.close()
+                    if interaction is not None and tracker.uid is not None:
+                        # A writer may leave the same card on the reader. Do
+                        # not reinterpret the blind interval as a fresh hold.
+                        interaction.attempted = True
                     paused = True
                     LOG.info("RFID reader temporarily released for exclusive operation")
                 time.sleep(interval)
                 continue
             if paused:
                 device.open()
-                tracker = PresenceTracker()
+                if tracker.uid is not None:
+                    tracker.last_seen = time.monotonic()
                 paused = False
                 LOG.info("RFID reader resumed")
-            for event in tracker.observe(device.scan(), time.monotonic()):
+            now = time.monotonic()
+            events = tracker.observe(device.scan(), now)
+            for event in events:
                 if event.kind == "scanned":
-                    LOG.info("rfid.scanned %s", json.dumps({"uid": event.uid, "generation": event.generation}))
+                    LOG.info("rfid.scanned generation=%s", event.generation)
+                    if interaction is not None:
+                        interaction.scanned(event.uid, event.at)
+                elif event.kind == "removed" and interaction is not None:
+                    interaction.removed()
+            if interaction is not None and tracker.uid is not None:
+                interaction.held(tracker.uid, time.monotonic())
             time.sleep(interval)
     finally:
-        device.close()
+        try:
+            device.close()
+        finally:
+            if interaction is not None:
+                interaction.close()
 
 
 def main() -> None:
