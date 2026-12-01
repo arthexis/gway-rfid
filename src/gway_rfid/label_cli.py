@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -40,12 +42,21 @@ def parser() -> argparse.ArgumentParser:
     printer_commands.add_parser("test")
     from .command_cli import add_commands
     add_commands(groups)
+    inventory = groups.add_parser("inventory", help="List privately recorded deep card reads")
+    inventory.add_argument("--directory", type=Path,
+                           default=Path.home() / ".local/state/gway-rfid/inventory")
+    inventory.add_argument("--include-blocks", action="store_true",
+                           help="Include sensitive raw readable card blocks")
     return root
 
 
 def run(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
+        if args.group == "inventory":
+            from .inventory import list_snapshots
+            print(json.dumps(list_snapshots(args.directory, include_blocks=args.include_blocks)))
+            return 0
         if args.group == "command":
             from .command_cli import run as run_command
             return run_command(args)
@@ -91,7 +102,7 @@ def run(argv: list[str] | None = None) -> int:
         written = write_windows_usb(path, job, chunk_size=args.chunk_bytes, delay_seconds=args.chunk_delay)
         print(f"PRINTER=phomemo-m220 WRITTEN={written}")
         return 0
-    except (ImportError, OSError, ValueError, RuntimeError) as error:
+    except (ImportError, OSError, ValueError, RuntimeError, sqlite3.Error) as error:
         print(f"gway-rfid: {error}", file=sys.stderr)
         return 1
 

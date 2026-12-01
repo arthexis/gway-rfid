@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 from pathlib import Path
 
@@ -14,10 +15,12 @@ LOG = logging.getLogger(__name__)
 
 class CardInteraction:
     def __init__(self, reader, feedback, *, trust_dir: Path, encryption_key: Path,
-                 hold_seconds: float = 6.0, card_key: bytes = b"\xff" * 6):
+                 hold_seconds: float = 6.0, card_key: bytes = b"\xff" * 6,
+                 inventory_dir: Path | None = None):
         self.reader, self.feedback = reader, feedback
         self.trust_dir, self.encryption_key = trust_dir, encryption_key
         self.hold_seconds, self.card_key = hold_seconds, card_key
+        self.inventory_dir = inventory_dir
         self.uid = None
         self.started = 0.0
         self.attempted = False
@@ -48,6 +51,12 @@ class CardInteraction:
         if self.uid != uid or self.attempted or at - self.started < self.hold_seconds:
             return
         self.attempted = True
+        try:
+            self._held_command(uid)
+        finally:
+            self._inventory(uid)
+
+    def _held_command(self, uid):
         if self.worker is not None and self.worker.is_alive():
             self.feedback.show(uid, "COMMAND BUSY")
             return
@@ -65,6 +74,22 @@ class CardInteraction:
             return
         self.worker = threading.Thread(target=self._execute, args=(payload,), daemon=False)
         self.worker.start()
+
+    def _inventory(self, uid):
+        if self.inventory_dir is None:
+            return
+        from .inventory import read_snapshot, record_snapshot
+        try:
+            blocks = read_snapshot(self.reader, uid, self.card_key)
+            if record_snapshot(self.inventory_dir, uid, blocks):
+                LOG.info("RFID readable card snapshot recorded")
+                self.feedback.show(uid, "READ SAVED" if all(b is not None for b in blocks)
+                                   else "PARTIAL SAVED")
+            else:
+                LOG.info("RFID card has no readable blocks to record")
+                self.feedback.show(uid, "NOT READABLE")
+        except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+            LOG.warning("RFID card inventory unavailable (%s)", type(exc).__name__)
 
     def _execute(self, payload):
         try:
