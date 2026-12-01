@@ -35,3 +35,8 @@ class Feedback:
                              env={**os.environ, "GWAY_LCD_SOUND_FORCE_LOCAL": "1"})
         except OSError:
             LOG.warning("RFID sound feedback unavailable")
+
+    def progress(self, uid: str, completed: int, total: int):
+        """Show attempted blocks, not a claim that all blocks were readable."""
+        filled = min(8, max(0, completed * 8 // total))
+        self.show(uid, "READ [" + "#" * filled + "." * (8 - filled) + "]", seconds=120)

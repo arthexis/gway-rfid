@@ -37,10 +37,12 @@ def test_read_retains_readable_blocks_when_some_authentication_fails():
     reader = Mock()
     reader.scan.return_value = Tag(bytes.fromhex('01020304'))
     reader.read_block.side_effect = lambda n, *_a, **_k: None if n == 4 else bytes([n]) * 16
-    blocks = read_snapshot(reader, '01020304', b'\xff' * 6)
+    progress = Mock()
+    blocks = read_snapshot(reader, '01020304', b'\xff' * 6, progress=progress)
     assert blocks[4] is None
     assert blocks[5] == ('05' * 16)
     assert len(blocks) == 64
+    assert [call.args for call in progress.call_args_list] == [(n, 64) for n in range(8, 65, 8)]
 
 
 def test_read_stops_before_mixing_a_different_card():
@@ -66,3 +68,5 @@ def test_uninterpretable_card_is_inventoried_only_on_hold(monkeypatch, tmp_path)
     interaction.held('01020304', 7)
     with sqlite3.connect(tmp_path / 'inventory/cards.sqlite3') as db:
         assert db.execute('SELECT readable_blocks, appearances FROM card_versions').fetchone() == (64, 1)
+    assert interaction.feedback.progress.call_count == 9
+    interaction.feedback.show.assert_called_with('01020304', 'READ SAVED')
