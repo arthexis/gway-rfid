@@ -122,6 +122,11 @@ quick presentations and runs a freshly read, verified shell card only after a
 continuous six-second hold. Encrypted cards, private backups before physical
 writes, and the reader's local trust configuration are described below.
 
+After a hold, the observer also stores readable Classic 1K blocks in a private
+inventory, even when the card format or command cannot be interpreted. Inspect
+version counts with `gway-rfid inventory`; `--include-blocks` explicitly emits
+the potentially sensitive raw data. See the limitations in the shell-card guide.
+
 See [shell-card format, examples and execution contract](docs/shell-cards.md)
 and `man gway-rfid`. Existing managed-argv cards and label printing are unchanged.
 

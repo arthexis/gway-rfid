@@ -45,7 +45,8 @@ def run(*, interval: float = 0.15, reader: object | None = None, irq_gpio: int |
         from gway_rfid.feedback import Feedback
         config = Path.home() / ".config/gway-rfid"
         interaction = CardInteraction(device, Feedback(),
-            trust_dir=config / "trusted-shell-issuers", encryption_key=config / "card-encryption.key")
+            trust_dir=config / "trusted-shell-issuers", encryption_key=config / "card-encryption.key",
+            inventory_dir=Path.home() / ".local/state/gway-rfid/inventory")
     tracker = PresenceTracker()
     try:
         device.open()

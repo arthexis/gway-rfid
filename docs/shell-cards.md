@@ -13,6 +13,23 @@ A quick scan only reads card information. A continuously held card is reread
 after six seconds and runs once per presence only when the signed content is
 valid and the issuer is trusted. No UID-to-command database is used.
 
+On a held presentation the observer attempts a raw Classic 1K read independently
+of command decoding, including for unrecognized or untrusted cards. Readable
+blocks are kept in `~/.local/state/gway-rfid/inventory/cards.sqlite3` (private to
+the service account); `gway-rfid inventory` lists IDs, content hashes, readable
+block counts, first/last seen and appearances. Pass `--include-blocks` only when
+the potentially sensitive data should be displayed. Keep the card in place until
+the LCD shows `READ SAVED` or `PARTIAL SAVED`. Brief scans cannot be counted against a content version
+because the content has not been read. Repeated held reads count once per
+presentation and UID plus SHA-256 of the numbered readable blocks identifies a
+version. Missing blocks are represented explicitly in the hash, so a partial
+read is a separate partial version, not proof that the card was rewritten.
+No entry is made if no block is readable. Only supported Classic 1K block reads
+with the configured card access key are attempted; access restrictions, other
+card types, removal and masked trailer keys may prevent a full copy. The
+inventory is never used to authorize a command and encrypted card payloads
+remain encrypted in the stored copy.
+
 ## Format
 
 The existing 16-byte `GWY1` header is unchanged. `flags=1` means a signed shell
