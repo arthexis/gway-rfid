@@ -1,4 +1,4 @@
-"""Persistent MFRC522 observation service; command execution is not enabled."""
+"""Persistent MFRC522 observation and trusted held-card command service."""
 from __future__ import annotations
 
 import argparse
@@ -87,10 +87,15 @@ def run(*, interval: float = 0.15, reader: object | None = None, irq_gpio: int |
                     LOG.info("rfid.scanned generation=%s", event.generation)
                     if interaction is not None:
                         interaction.scanned(event.uid, event.at)
+                        # Card reads block polling. Do not count that blind
+                        # interval as evidence that the card was removed.
+                        tracker.last_seen = time.monotonic()
                 elif event.kind == "removed" and interaction is not None:
                     interaction.removed()
             if interaction is not None and tracker.uid is not None:
-                interaction.held(tracker.uid, time.monotonic())
+                started = time.monotonic()
+                interaction.held(tracker.uid, started)
+                tracker.last_seen += time.monotonic() - started
             time.sleep(interval)
     finally:
         try:
