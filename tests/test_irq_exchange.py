@@ -115,6 +115,18 @@ def test_irq_claim_failure_falls_back_without_releasing_other_consumer():
     assert not gpio.cleaned
 
 
+def test_startup_event_drain_failure_downgrades_and_releases(monkeypatch):
+    monkeypatch.setattr('gway_rfid.irq_exchange.time.sleep', lambda _: None)
+    chip = Chip()
+    gpio = GPIO(chip)
+    def fail_drain():
+        raise OSError('queue failed')
+    gpio.drain = fail_drain
+    exchange = Exchange(chip, gpio)
+    exchange.open()
+    assert exchange.mode == 'poll' and gpio.cleaned
+
+
 def test_close_disables_interrupt_and_releases_gpio():
     chip = Chip()
     gpio = GPIO(chip)

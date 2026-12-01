@@ -88,6 +88,7 @@ class Exchange:
                 c.Write_MFRC522(c.CommIEnReg, enable)
             irq.drain()
         except (RuntimeError, ValueError, OSError, ImportError) as exc:
+            self.mode = "poll"
             LOG.warning("RFID IRQ unavailable; using timed polling (%s)", type(exc).__name__)
         if self.mode != "irq":
             self._release_gpio()
