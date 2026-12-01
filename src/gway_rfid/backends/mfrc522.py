@@ -16,9 +16,12 @@ from gway_rfid.core import Tag
 class MFRC522Reader:
     name = "mfrc522"
 
-    def __init__(self, bus: int = 0, device: int = 0, pin_mode: int = 11, pin_rst: int = 25) -> None:
+    def __init__(self, bus: int = 0, device: int = 0, pin_mode: int = 11, pin_rst: int = 25,
+                 *, efficient: bool = False, irq_gpio: int | None = None) -> None:
         self.bus, self.device = bus, device
         self.pin_mode, self.pin_rst = pin_mode, pin_rst
+        self.efficient, self.irq_gpio = efficient, irq_gpio
+        self._exchange: Any | None = None
         self._reader: Any | None = None
         self._lock_fd: int | None = None
 
@@ -36,6 +39,12 @@ class MFRC522Reader:
                 bus=self.bus, device=self.device,
                 pin_mode=self.pin_mode, pin_rst=self.pin_rst,
             )
+            if self.efficient:
+                from gway_rfid.irq_exchange import Exchange, GpioIRQ
+                irq = GpioIRQ(self.irq_gpio) if self.irq_gpio is not None else None
+                self._exchange = Exchange(self._reader, irq)
+                self._exchange.open()
+                self._reader.MFRC522_ToCard = self._exchange
         except BaseException:
             self.close()
             raise
@@ -119,18 +128,25 @@ class MFRC522Reader:
 
     def status(self) -> dict[str, object]:
         return {"backend": self.name, "ready": self._reader is not None,
-                "bus": self.bus, "device": self.device, "reset_gpio": self.pin_rst}
+                "bus": self.bus, "device": self.device, "reset_gpio": self.pin_rst,
+                "wait_mode": self._exchange.mode if self._exchange else "legacy",
+                "irq_gpio": self.irq_gpio}
 
     def close(self) -> None:
         reader, self._reader = self._reader, None
         try:
-            if reader is not None:
-                try:
-                    reader.MFRC522_StopCrypto1()
-                finally:
-                    spi = getattr(reader, "spi", None)
-                    if spi is not None and hasattr(spi, "close"):
-                        spi.close()
+            try:
+                if self._exchange is not None:
+                    self._exchange.close()
+            finally:
+                self._exchange = None
+                if reader is not None:
+                    try:
+                        reader.MFRC522_StopCrypto1()
+                    finally:
+                        spi = getattr(reader, "spi", None)
+                        if spi is not None and hasattr(spi, "close"):
+                            spi.close()
         finally:
             if self._lock_fd is not None:
                 os.close(self._lock_fd)

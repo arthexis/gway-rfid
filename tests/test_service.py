@@ -30,3 +30,21 @@ def test_service_closes_reader_on_failure(monkeypatch: pytest.MonkeyPatch) -> No
     with pytest.raises(RuntimeError, match="reader lost"):
         service.run(reader=reader)
     assert reader.closed
+
+
+def test_main_uses_configured_bcm_irq(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = {}
+    monkeypatch.setenv("GWAY_RFID_IRQ_GPIO", "4")
+    monkeypatch.setattr("sys.argv", ["gway-rfid-service"])
+    monkeypatch.setattr(service, "run", lambda **kwargs: seen.update(kwargs))
+    service.main()
+    assert seen["irq_gpio"] == 4
+
+
+def test_main_uses_no_irq_without_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = {}
+    monkeypatch.delenv("GWAY_RFID_IRQ_GPIO", raising=False)
+    monkeypatch.setattr("sys.argv", ["gway-rfid-service"])
+    monkeypatch.setattr(service, "run", lambda **kwargs: seen.update(kwargs))
+    service.main()
+    assert seen["irq_gpio"] is None

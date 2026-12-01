@@ -30,6 +30,7 @@ printing = [
 ]
 hardware = [
   "mfrc522==0.0.7",
+  "gpiod>=2.2,<3",
   "RPi.GPIO==0.7.1",
   "spidev==3.8",
 ]

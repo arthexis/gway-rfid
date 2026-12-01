@@ -15,7 +15,7 @@ from gway_rfid.presence import PresenceTracker
 LOG = logging.getLogger("gway_rfid.service")
 
 
-def run(*, interval: float = 0.15, reader: object | None = None) -> None:
+def run(*, interval: float = 0.15, reader: object | None = None, irq_gpio: int | None = None) -> None:
     if interval <= 0:
         raise ValueError("interval must be positive")
     stopping = False
@@ -38,11 +38,13 @@ def run(*, interval: float = 0.15, reader: object | None = None) -> None:
     signal.signal(signal.SIGUSR2, resume)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    device = reader if reader is not None else MFRC522Reader()
+    device = reader if reader is not None else MFRC522Reader(efficient=True, irq_gpio=irq_gpio)
     tracker = PresenceTracker()
     try:
         device.open()
         LOG.info("RFID reader opened")
+        if reader is None:
+            LOG.info("RFID command wait mode: %s", device.status()["wait_mode"])
         while not stopping:
             writer_active = False
             if paused and pause_until <= time.monotonic():
@@ -77,9 +79,11 @@ def run(*, interval: float = 0.15, reader: object | None = None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Gway RFID observation service")
     parser.add_argument("--interval", type=float, default=0.15)
+    parser.add_argument("--irq-gpio", type=int, default=os.environ.get("GWAY_RFID_IRQ_GPIO"),
+                        help="Candidate IRQ BCM GPIO; verified at startup, otherwise timed polling")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    run(interval=args.interval)
+    run(interval=args.interval, irq_gpio=args.irq_gpio)
 
 
 if __name__ == "__main__":
