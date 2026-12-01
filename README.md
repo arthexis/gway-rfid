@@ -33,6 +33,24 @@ gway rfid normalize --uid 04:A1:B2:C3
 
 The repository includes mock and lazy-import MFRC522 backends, an observation-only service, and signed portable card codecs. The legacy Gway adapter commands above still select the mock backend.
 
+The observation service uses bounded, sleeping register polling for command
+completion. To use an attached reader IRQ, configure the candidate BCM GPIO
+with `GWAY_RFID_IRQ_GPIO` in a systemd service override, for example:
+
+```ini
+[Service]
+Environment=GWAY_RFID_IRQ_GPIO=4
+```
+
+The number is a BCM GPIO offset on `/dev/gpiochip0`, not a physical header
+pin. Reserve it for the reader and do not configure a line used by another
+device. The service requests the line exclusively, verifies a reader-generated
+interrupt at startup, and falls back to timed polling if the line, dependency,
+or wiring is unavailable; it also falls back on a lost IRQ. An IRQ completes
+an individual reader command: periodic RF requests are still required to
+discover a card. The service logs the selected command-wait mode without card
+data. A configured IRQ does not change the service's enabled state.
+
 For a deterministic development scan:
 
 ```console
