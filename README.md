@@ -117,8 +117,10 @@ All initial tests run against the mock backend and require no RFID hardware, GPI
 `gway-rfid command write`, `command inspect`, and explicit `command run` store
 and use complete signed POSIX shell programs on cards. The program is portable
 without a UID-to-script mapping. Inspection never executes; execution requires
-an explicit trusted-issuer directory and refuses root. The scanner service
-remains observation-only.
+an explicit trusted-issuer directory and refuses root. The scanner acknowledges
+quick presentations and runs a freshly read, verified shell card only after a
+continuous six-second hold. Encrypted cards, private backups before physical
+writes, and the reader's local trust configuration are described below.
 
 See [shell-card format, examples and execution contract](docs/shell-cards.md)
 and `man gway-rfid`. Existing managed-argv cards and label printing are unchanged.

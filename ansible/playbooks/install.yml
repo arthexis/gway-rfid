@@ -7,6 +7,7 @@
     rfid_prefix: "{{ ansible_env.HOME }}/.local/share/gway-rfid"
     rfid_install_hardware: true
     rfid_manage_service: true
+    rfid_cli_path: "{{ ansible_env.HOME }}/.local/bin/gway-rfid"
   tasks:
     - name: Require a non-root Debian deployment account
       ansible.builtin.assert:
@@ -126,6 +127,19 @@
         follow: false
       register: rfid_current_link
 
+    - name: Inspect existing RFID command without following links
+      ansible.builtin.stat:
+        path: "{{ rfid_cli_path }}"
+        follow: false
+      register: rfid_cli_existing
+
+    - name: Refuse to replace an unrelated RFID command
+      ansible.builtin.assert:
+        that:
+          - not (rfid_cli_existing.stat.exists | default(false)) or
+            ((rfid_cli_existing.stat.islnk | default(false)) and
+             rfid_cli_existing.stat.lnk_target == rfid_prefix ~ '/current/venv/bin/gway-rfid')
+
     - name: Resolve current release before activation
       ansible.builtin.command:
         argv: [readlink, -f, "{{ rfid_prefix }}/current"]
@@ -156,6 +170,18 @@
         dest: "{{ rfid_prefix }}/current"
         state: link
         force: true
+        follow: false
+
+    - name: Create RFID command directory
+      ansible.builtin.file:
+        path: "{{ rfid_cli_path | dirname }}"
+        state: directory
+
+    - name: Expose the release-owned RFID command
+      ansible.builtin.file:
+        src: "{{ rfid_prefix }}/current/venv/bin/gway-rfid"
+        dest: "{{ rfid_cli_path }}"
+        state: link
         follow: false
 
     - name: Enable and start RFID observation service

@@ -6,30 +6,45 @@ gway-rfid \- standalone RFID command cards and label utilities
 .BI --script-file " FILE " --signing-key " PEM " --issuer " NAME"
 .RI ( --image " FILE " | --reader " mfrc522 )"
 .RI [ --label " TEXT ] [ --timeout " SECONDS ] [ --overwrite ]
+.RI [ --current | --uid " HEX ] [ --wait-seconds " SECONDS ]
+.RI [ --backup-dir " DIRECTORY ] [ --encryption-key-file " FILE ]
 .PP
 .B gway-rfid command inspect
 .RI ( --image " FILE " | --reader " mfrc522 )"
 .RI [ --trusted-issuers " DIRECTORY ] [ --show-script ]
+.RI [ --encryption-key-file " FILE ]
 .PP
 .B gway-rfid command run
 .RI ( --image " FILE " | --reader " mfrc522 )"
 .BI --trusted-issuers " DIRECTORY"
 .RI [ --max-timeout " SECONDS ]
+.RI [ --encryption-key-file " FILE ]
 .SH DESCRIPTION
 Shell cards store complete UTF-8 POSIX shell programs in signed canonical CBOR
 on a MIFARE Classic 1K card. No UID-to-command lookup is required.
-The GWY1 shell format uses flag 1 and provides 736 bytes for the entire envelope.
+The GWY1 shell format uses flag 1 for signed or flag 3 for encrypted signed
+envelopes, with 736 bytes for the entire payload.
 Writes verify blocks before committing the header. Inspect never executes.
 .PP
 Run explicitly verifies a trusted Ed25519 issuer and executes /bin/sh with
 program text on stdin, a minimal environment, suppressed output and a bounded
 timeout. Root execution is prohibited. Trusted programs retain the invoking
 account's filesystem and network access; this is not a sandbox.
-The observation service does not execute command cards.
+The observation service provides information on quick presentation and executes
+trusted on-card commands after a continuous six-second hold.
 .SH OPTIONS
 .TP
 .B --overwrite
 Required to replace an existing image or write a physical card.
+.TP
+.B --current
+Select the currently presented physical card and back it up before writing.
+.TP
+.BI --uid " HEX"
+Wait for this exact physical UID; a complete readable-block backup is required.
+.TP
+.BI --encryption-key-file " FILE"
+Owner-private file containing exactly 32 raw AES key bytes.
 .TP
 .BI --card-key-file " FILE"
 Protected file containing six raw access-key bytes. Defaults to factory key A.

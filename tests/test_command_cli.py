@@ -125,3 +125,51 @@ def test_complete_cli_roundtrip_executes_card_content(material, tmp_path, capsys
     output = capsys.readouterr().out
     assert "printf" not in output and "from card" not in output
     assert json.loads(output.splitlines()[-1]) == {"executed": True, "returncode": 0}
+
+
+def test_encrypted_card_roundtrip_and_wrong_key_never_executes(material, tmp_path, monkeypatch, capsys):
+    image, script, trust, arguments = material
+    encryption_key = tmp_path / "encryption.key"
+    encryption_key.write_bytes(b"K" * 32)
+    encryption_key.chmod(0o600)
+    assert run([*arguments, "--encryption-key-file", str(encryption_key)]) == 0
+    assert script.read_bytes() not in image.read_bytes()
+    capsys.readouterr()
+    inspect = ["command", "inspect", "--image", str(image), "--trusted-issuers", str(trust)]
+    assert run([*inspect, "--encryption-key-file", str(encryption_key)]) == 0
+    assert json.loads(capsys.readouterr().out)["verified"] is True
+    execute = Mock()
+    monkeypatch.setattr(command_cli, "execute_program", execute)
+    encryption_key.write_bytes(b"X" * 32)
+    assert run(["command", "run", "--image", str(image), "--trusted-issuers", str(trust),
+                "--encryption-key-file", str(encryption_key)]) == 1
+    execute.assert_not_called()
+
+
+def test_encryption_key_rejects_public_permissions(material, tmp_path):
+    image, _, _, arguments = material
+    key = tmp_path / "key"
+    key.write_bytes(b"K" * 32)
+    key.chmod(0o644)
+    assert run([*arguments, "--encryption-key-file", str(key)]) == 1
+    assert not image.exists()
+
+
+def test_physical_writer_refuses_to_write_if_any_backup_block_fails(material, tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from gway_rfid.card import CardFormatError
+    _image, _script, _trust, arguments = material
+    card = Mock()
+    card.read_block.side_effect = lambda block: (bytes(16) if block != 31 else
+                                                (_ for _ in ()).throw(CardFormatError("unreadable")))
+    @contextmanager
+    def fake_transport(_args):
+        yield card
+    monkeypatch.setattr(command_cli, "transport", fake_transport)
+    physical = list(arguments)
+    index = physical.index("--image")
+    physical[index:index + 2] = ["--reader", "mfrc522", "--current", "--overwrite",
+                                 "--backup-dir", str(tmp_path / "backup")]
+    assert run(physical) == 1
+    card.write_block.assert_not_called()
+    assert not (tmp_path / "backup").exists()

@@ -269,7 +269,7 @@ def test_authenticated_write_checks_readback_and_stops_crypto(hardware):
     data = bytes(range(16))
     chip = chips[0]
     chip.MFRC522_Write = Mock(return_value=None)
-    reader.write_block(2, data, b"\x01\x02", key_type="A", key=b"\xff" * 6)
+    reader.write_block(2, data, b"\x01\x02\x03\x04", key_type="A", key=b"\xff" * 6)
     chip.MFRC522_Write.assert_called_once_with(2, list(data))
     assert chip.MFRC522_StopCrypto1.call_count == 2
     reader.close()
@@ -291,10 +291,21 @@ def test_write_failures_stop_crypto_and_raise(hardware, failure):
     else:
         chip.MFRC522_Write.side_effect = OSError("write lost")
     with pytest.raises(OSError):
-        reader.write_block(2, bytes(range(16)), b"\x01", key_type="A", key=b"\xff" * 6)
+        reader.write_block(2, bytes(range(16)), b"\x01\x02\x03\x04", key_type="A", key=b"\xff" * 6)
     chip.MFRC522_StopCrypto1.assert_called()
     if failure == "auth":
         chip.MFRC522_Write.assert_not_called()
+    reader.close()
+
+
+def test_write_readback_refuses_a_different_card(hardware):
+    _, chips = hardware
+    reader = MFRC522Reader()
+    reader.open()
+    chips[0].MFRC522_Write = Mock(return_value=None)
+    with pytest.raises(OSError, match="card changed"):
+        reader.write_block(2, bytes(range(16)), b"different", key_type="A", key=b"\xff" * 6)
+    chips[0].MFRC522_Read.assert_not_called()
     reader.close()
 
 

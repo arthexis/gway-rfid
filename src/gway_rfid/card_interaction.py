@@ -1,0 +1,79 @@
+"""Information on presentation; trusted on-card shell execution on a hold."""
+from __future__ import annotations
+
+import logging
+import threading
+from pathlib import Path
+
+from .card_transport import SelectedCard
+from .command_cli import CheckedCard, load_encryption_key, wait_for_card
+from .shell_cards import execute_program, load_automatic_trust, read_program, verify_program
+
+LOG = logging.getLogger(__name__)
+
+
+class CardInteraction:
+    def __init__(self, reader, feedback, *, trust_dir: Path, encryption_key: Path,
+                 hold_seconds: float = 6.0, card_key: bytes = b"\xff" * 6):
+        self.reader, self.feedback = reader, feedback
+        self.trust_dir, self.encryption_key = trust_dir, encryption_key
+        self.hold_seconds, self.card_key = hold_seconds, card_key
+        self.uid = None
+        self.started = 0.0
+        self.attempted = False
+        self.worker = None
+
+    def _read_verified(self, uid):
+        card = CheckedCard(SelectedCard(self.reader, bytes.fromhex(uid), key=self.card_key))
+        key = load_encryption_key(self.encryption_key) if self.encryption_key.exists() else None
+        _, payload = read_program(card, encryption_key=key)
+        program = verify_program(payload, load_automatic_trust(self.trust_dir))
+        return program, payload
+
+    def scanned(self, uid: str, at: float):
+        self.uid, self.started, self.attempted = uid, at, False
+        self.feedback.scanned(uid)
+        try:
+            program, _payload = self._read_verified(uid)
+            self.feedback.show(uid, program.label or "SIGNED COMMAND")
+        except (OSError, ValueError, TypeError, RuntimeError):
+            # Blank, unsupported and untrusted cards are information only.
+            self.feedback.show(uid, "HOLD TO READ")
+
+    def removed(self):
+        self.uid = None
+        self.attempted = False
+
+    def held(self, uid: str, at: float):
+        if self.uid != uid or self.attempted or at - self.started < self.hold_seconds:
+            return
+        self.attempted = True
+        if self.worker is not None and self.worker.is_alive():
+            self.feedback.show(uid, "COMMAND BUSY")
+            return
+        try:
+            program, payload = self._read_verified(uid)
+            # The card may have left or been exchanged during the deep read.
+            selected = wait_for_card(self.reader, None, 1.0)
+            if selected.uid_hex != uid:
+                self.feedback.show(uid, "CARD REMOVED")
+                return
+            self.feedback.show(uid, program.label or "SIGNED COMMAND")
+        except (OSError, ValueError, TypeError, RuntimeError):
+            self.feedback.show(uid, "NOT TRUSTED")
+            LOG.info("RFID command unavailable or untrusted")
+            return
+        self.worker = threading.Thread(target=self._execute, args=(payload,), daemon=False)
+        self.worker.start()
+
+    def _execute(self, payload):
+        try:
+            # Reload trust after the physical read, immediately before running.
+            code = execute_program(payload, load_automatic_trust(self.trust_dir))
+            LOG.info("RFID command completed with exit status %s", code)
+        except (OSError, ValueError, RuntimeError, PermissionError):
+            LOG.warning("RFID command failed or trust was revoked")
+
+    def close(self):
+        if self.worker is not None:
+            self.worker.join()
