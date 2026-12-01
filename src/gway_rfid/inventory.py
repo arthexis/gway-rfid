@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import stat
+from collections.abc import Callable
 from pathlib import Path
 
 from .card import BLOCK_SIZE, MAX_BLOCK, CardFormatError
@@ -13,7 +14,8 @@ from .card_transport import SelectedCard
 from .command_cli import CheckedCard
 
 
-def read_snapshot(reader, uid: str, key: bytes) -> list[str | None]:
+def read_snapshot(reader, uid: str, key: bytes, *,
+                  progress: Callable[[int, int], None] | None = None) -> list[str | None]:
     """Capture readable Classic 1K blocks; retain partial data on removal.
 
     Authentication failures leave individual blocks unavailable. Loss or
@@ -25,11 +27,13 @@ def read_snapshot(reader, uid: str, key: bytes) -> list[str | None]:
         try:
             data = card.read_block(number)
         except CardFormatError:
-            continue
+            data = None
         except (OSError, RuntimeError, TimeoutError):
             break
-        if len(data) == BLOCK_SIZE:
+        if data is not None and len(data) == BLOCK_SIZE:
             blocks[number] = data.hex()
+        if progress is not None and ((number + 1) % 8 == 0 or number == MAX_BLOCK):
+            progress(number + 1, MAX_BLOCK + 1)
     return blocks
 
 

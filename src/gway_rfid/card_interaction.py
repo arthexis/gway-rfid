@@ -38,7 +38,8 @@ class CardInteraction:
         self.feedback.scanned(uid)
         try:
             program, _payload = self._read_verified(uid)
-            self.feedback.show(uid, program.label or "SIGNED COMMAND")
+            label = program.label or "COMMAND"
+            self.feedback.show(uid, label[:9] + " | HOLD")
         except (OSError, ValueError, TypeError, RuntimeError):
             # Blank, unsupported and untrusted cards are information only.
             self.feedback.show(uid, "HOLD TO READ")
@@ -51,6 +52,10 @@ class CardInteraction:
         if self.uid != uid or self.attempted or at - self.started < self.hold_seconds:
             return
         self.attempted = True
+        if self.inventory_dir is not None:
+            # Keep a clear indication visible while command verification reads
+            # the card and before the block-by-block inventory begins.
+            self.feedback.show(uid, "READING...", seconds=120)
         try:
             self._held_command(uid)
         finally:
@@ -67,7 +72,8 @@ class CardInteraction:
             if selected.uid_hex != uid:
                 self.feedback.show(uid, "CARD REMOVED")
                 return
-            self.feedback.show(uid, program.label or "SIGNED COMMAND")
+            if self.inventory_dir is None:
+                self.feedback.show(uid, program.label or "SIGNED COMMAND")
         except (OSError, ValueError, TypeError, RuntimeError):
             self.feedback.show(uid, "NOT TRUSTED")
             LOG.info("RFID command unavailable or untrusted")
@@ -80,7 +86,9 @@ class CardInteraction:
             return
         from .inventory import read_snapshot, record_snapshot
         try:
-            blocks = read_snapshot(self.reader, uid, self.card_key)
+            self.feedback.progress(uid, 0, 64)
+            blocks = read_snapshot(self.reader, uid, self.card_key,
+                                   progress=lambda done, total: self.feedback.progress(uid, done, total))
             if record_snapshot(self.inventory_dir, uid, blocks):
                 LOG.info("RFID readable card snapshot recorded")
                 self.feedback.show(uid, "READ SAVED" if all(b is not None for b in blocks)
@@ -90,6 +98,7 @@ class CardInteraction:
                 self.feedback.show(uid, "NOT READABLE")
         except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
             LOG.warning("RFID card inventory unavailable (%s)", type(exc).__name__)
+            self.feedback.show(uid, "READ FAILED")
 
     def _execute(self, payload):
         try:

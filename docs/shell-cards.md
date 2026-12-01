@@ -9,6 +9,10 @@ UID preserves the program and signature.
 This opt-in capability implements issue #22. It is separate from the managed
 `argv` envelope in codec.py and from observation-only scanner issues #9/#13.
 The observer acknowledges a presentation on the local LCD and with a sound.
+The command label is displayed with a `HOLD` hint; once a held read starts,
+`READING...` and then a block progress bar stay visible until the result.
+The bar measures blocks attempted, not blocks successfully read; a partial
+result is identified separately.
 A quick scan only reads card information. A continuously held card is reread
 after six seconds and runs once per presence only when the signed content is
 valid and the issuer is trusted. No UID-to-command database is used.

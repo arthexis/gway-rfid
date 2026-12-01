@@ -35,7 +35,7 @@ def test_quick_scan_never_executes(monkeypatch, tmp_path):
     assert read.call_count == 1
     execute.assert_not_called()
     feedback.scanned.assert_called_once_with("01020304")
-    feedback.show.assert_called_with("01020304", "REBOOT TEST")
+    feedback.show.assert_called_with("01020304", "REBOOT TE | HOLD")
 
 
 def test_hold_rereads_and_executes_once_per_presentation(monkeypatch, tmp_path):
@@ -94,7 +94,7 @@ def test_actual_encrypted_signed_content_runs_only_on_hold(monkeypatch, tmp_path
     monkeypatch.setattr("gway_rfid.card_interaction.execute_program", execute)
     interaction.scanned("01020304", 0)
     execute.assert_not_called()
-    feedback.show.assert_called_with("01020304", "TEST")
+    feedback.show.assert_called_with("01020304", "TEST | HOLD")
     interaction.held("01020304", 6)
     interaction.close()
     assert execute.call_count == 1
