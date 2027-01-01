@@ -52,8 +52,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Install Ansible
-        run: python -m pip install ansible-core
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Check committed playbooks and controller source with Ansibler
         run: |
           set -eu
@@ -67,9 +68,11 @@ jobs:
             cmp "bootstrap/$file" "$source_dir/bootstrap/$file"
           done
           # The linter stays separate from the installed runtime controller.
-          /usr/bin/python3.12 -m venv "$RUNNER_TEMP/ansibler-lint"
+          python -m venv "$RUNNER_TEMP/ansibler-lint"
           "$RUNNER_TEMP/ansibler-lint/bin/python" -m pip install "$source_dir"
           "$RUNNER_TEMP/ansibler-lint/bin/ansibler" check .
+      - name: Install Ansible
+        run: python -m pip install ansible-core
       - name: Validate playbook syntax
         run: ansible-playbook ansible/playbooks/install.yml -i localhost, --syntax-check
       - name: Validate deployment script
