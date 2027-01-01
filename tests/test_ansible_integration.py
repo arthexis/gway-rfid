@@ -35,6 +35,7 @@ def test_ansible_fresh_install_and_repeat(tmp_path: Path) -> None:
             timeout=240, check=False, env=os.environ.copy()
         )
         assert result.returncode == 0, result.stdout + result.stderr
+        assert "Ansible controller source=installed core=" in result.stderr
         return result.stdout
 
     first = install()
